@@ -175,6 +175,16 @@ object ItemCosts {
     }
   }
 
+  // ShapedOreRecipe.getInput() returns an array rather than a list.
+  private def snapshot[T](array: Array[T]): Seq[T] = {
+    if (array == null) Seq.empty
+    else try {
+      array.toList
+    } catch {
+      case _: java.util.ConcurrentModificationException => Seq.empty
+    }
+  }
+
   private def snapshotRecipes(list: util.List[_]): Seq[IRecipe] = {
     if (list == null) null
     else try {

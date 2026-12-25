@@ -5,7 +5,7 @@ import java.util.concurrent.{ConcurrentLinkedQueue, CountDownLatch, Executors, T
 
 import li.cil.oc.api
 import li.cil.oc.api.detail.{ItemAPI, ItemInfo}
-import net.minecraft.init.{Blocks, Items}
+import net.minecraft.init.{Blocks, Bootstrap, Items}
 import net.minecraft.item.ItemStack
 import net.minecraft.item.crafting.{CraftingManager, ShapelessRecipes}
 import org.junit.runner.RunWith
@@ -15,6 +15,12 @@ import org.scalatest.Matchers._
 import org.scalatest.junit.JUnitRunner
 import org.scalatest.mock.MockitoSugar
 
+// Vanilla registries (blocks, items, recipes) must be populated exactly once
+// per JVM before tests use Items/Blocks fields or the crafting recipe list.
+private object MinecraftBootstrap {
+  Bootstrap.register()
+}
+
 /**
  * Regression test for the ConcurrentModificationException that NEI triggered
  * when computing material-cost tooltips from multiple worker threads while
@@ -22,6 +28,8 @@ import org.scalatest.mock.MockitoSugar
  */
 @RunWith(classOf[JUnitRunner])
 class ItemCostsTest extends FlatSpec with MockitoSugar {
+  private val bootstrap = MinecraftBootstrap
+
   // ItemCosts object initialization requires api.Items to be set up.
   private val itemInfo = mock[ItemInfo]
   when(itemInfo.createItemStack(anyInt())).thenReturn(new ItemStack(Items.iron_ingot))

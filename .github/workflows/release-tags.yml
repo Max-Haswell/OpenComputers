@@ -1,3 +1,4 @@
+
 name: Release tagged build
 
 on:
@@ -6,77 +7,8 @@ on:
 
 permissions:
   contents: write
-  issues: write
 
 jobs:
-  build:
-    runs-on: ubuntu-latest
-    env:
-      VERSION: ${{ github.ref_name }}
-      RELEASE_VERSION: ${{ github.ref_name }}
-      SNAPSHOT: ${{ endsWith(github.ref_name, '-snapshot') || contains(github.event.head_commit.message, '[snapshot]') }}
-      PRERELEASE: ${{ endsWith(github.ref_name, '-pre') }}
-      MAVEN_PUBLISHING_URL: https://nexus.gtnewhorizons.com/repository/releases/
-    steps:
-      - name: Checkout mod repo
-        uses: actions/checkout@v5
-        with:
-          fetch-depth: 32
-          submodules: recursive
-      - name: Set up JDK versions
-        uses: actions/setup-java@v5
-        with:
-          distribution: zulu
-          java-version: |
-            8
-            17
-            21
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v5
-        with:
-          build-scan-publish: true
-          build-scan-terms-of-use-url: "https://gradle.com/terms-of-service"
-          build-scan-terms-of-use-agree: "yes"
-          validate-wrappers: true
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
-      - name: Setup the workspace
-        run: ./gradlew --build-cache --stacktrace -PmavenPublishUrl='${{ env.MAVEN_PUBLISHING_URL }}' setupCIWorkspace
-      - name: Build the mod
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set +e
-          ./gradlew --build-cache --stacktrace -PmavenPublishUrl='${{ env.MAVEN_PUBLISHING_URL }}' assemble > "${RUNNER_TEMP}/build.log" 2>&1
-          code=$?
-          echo "gradle exit code: $code"
-          if [ $code -ne 0 ]; then
-            {
-              echo "## Scala diagnostics"
-              grep -nE "\.scala:[0-9]+:" "${RUNNER_TEMP}/build.log" | head -40 || true
-              echo
-              echo "## Context around first diagnostic"
-              FIRST=$(grep -nE "\.scala:[0-9]+:" "${RUNNER_TEMP}/build.log" | head -1 | cut -d: -f1)
-              if [ -n "$FIRST" ]; then
-                START=$((FIRST-10)); [ $START -lt 1 ] && START=1
-                sed -n "${START},$((FIRST+25))p" "${RUNNER_TEMP}/build.log"
-              fi
-              echo
-              echo "## What went wrong section"
-              grep -n -A 15 "What went wrong" "${RUNNER_TEMP}/build.log" | head -40 || true
-              echo
-              echo "## Tail"
-              tail -40 "${RUNNER_TEMP}/build.log"
-            } > "${RUNNER_TEMP}/errors.txt"
-            cat "${RUNNER_TEMP}/errors.txt"
-            gh issue create --repo "${{ github.repository }}" --title "TEMP diagnostic: assemble failure (run ${{ github.run_id }})" --body-file "${RUNNER_TEMP}/errors.txt" || true
-            exit $code
-          fi
-      - name: Upload build log
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: build-log
-          path: ${{ runner.temp }}/build.log
-          retention-days: 3
+  release-tags:
+    uses: GTNewHorizons/GTNH-Actions-Workflows/.github/workflows/release-tags.yml@master
+    secrets: inherit
