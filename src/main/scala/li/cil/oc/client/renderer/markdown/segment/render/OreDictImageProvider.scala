@@ -13,11 +13,11 @@ object OreDictImageProvider extends ImageProvider {
     // Snapshot the live ore-dictionary list first: it may be modified
     // concurrently, which would otherwise cause ConcurrentModificationException.
     val liveOres = OreDictionary.getOres(data)
-    val ores = if (liveOres == null) Seq.empty[net.minecraft.item.ItemStack]
+    val ores: Seq[net.minecraft.item.ItemStack] = if (liveOres == null) Seq.empty
     else try {
-      new java.util.ArrayList[net.minecraft.item.ItemStack](liveOres).asScala
+      liveOres.toList
     } catch {
-      case _: java.util.ConcurrentModificationException => Seq.empty[net.minecraft.item.ItemStack]
+      case _: java.util.ConcurrentModificationException => Seq.empty
     }
     val stacks = ores.filter(stack => stack != null && stack.getItem != null)
     if (stacks != null && stacks.nonEmpty) new ItemStackImageRenderer(stacks.toArray)
