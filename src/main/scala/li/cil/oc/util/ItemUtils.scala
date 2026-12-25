@@ -63,8 +63,17 @@ object ItemUtils {
       case _ => false
     }
 
-    val (ingredients, count) = CraftingManager.getInstance.getRecipeList.map(_.asInstanceOf[IRecipe]).
-      filter(recipe => recipe.getRecipeOutput != null && recipe.getRecipeOutput.isItemEqual(stack)).collect {
+    // Snapshot the live recipe list: it may be modified concurrently by
+    // other threads, which would otherwise cause ConcurrentModificationException.
+    val recipeList = CraftingManager.getInstance.getRecipeList
+    val recipes: Seq[IRecipe] = if (recipeList == null) Seq.empty
+    else try {
+      recipeList.map(_.asInstanceOf[IRecipe]).toList
+    } catch {
+      case _: java.util.ConcurrentModificationException => Seq.empty
+    }
+    val (ingredients, count) = recipes.
+      filter(recipe => recipe != null && recipe.getRecipeOutput != null && recipe.getRecipeOutput.isItemEqual(stack)).collect {
         case recipe: ShapedRecipes => getFilteredInputs(recipe.recipeItems.toIterable, getOutputSize(recipe))
         case recipe: ShapelessRecipes => getFilteredInputs(recipe.recipeItems.map(_.asInstanceOf[ItemStack]), getOutputSize(recipe))
         case recipe: ShapedOreRecipe => getFilteredInputs(resolveOreDictEntries(recipe.getInput), getOutputSize(recipe))

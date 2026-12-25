@@ -52,6 +52,16 @@ The following are a few quick guidelines on pull requests. That is to say they a
 
 Also, and this should go without saying, your contributed code will also fall under OC's license, unless otherwise specified (in the super rare case of adding third-party stuff, add the according license information as a `LICENSE-???` file, please).
 
+## Building from source
+This fork targets Minecraft 1.7.10 (Forge 10.13.4.1614) and requires a **Java 8** JDK (the mod is built with Scala 2.11 via RetroFuturaGradle). Use the Gradle wrapper:
+
+```bash
+./gradlew build   # compile the mod
+./gradlew test    # run the unit tests (src/test/scala)
+```
+
+Dependencies are pinned in `dependencies.gradle`; most mod integrations are `compileOnly`, so the mod still runs without them.
+
 ## Extending
 ### In your own mod
 To use [the API][api] in your own mod, either get the API JAR from the [build server][github-actions], or if you're using [Gradle](http://gradle.org/), add a dependency to the maven repo:

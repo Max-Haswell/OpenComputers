@@ -16,15 +16,18 @@ import net.minecraftforge.oredict.OreDictionary
 import net.minecraftforge.oredict.ShapedOreRecipe
 import net.minecraftforge.oredict.ShapelessOreRecipe
 
+import scala.collection.concurrent.TrieMap
 import scala.collection.convert.WrapAsScala._
 import scala.collection.mutable
 
 object ItemCosts {
   private final val Timeout = 500
 
-  private val cache = mutable.Map.empty[ItemStackWrapper, Iterable[(ItemStack, Double)]]
-
-  private var started = 0L
+  // Thread-safe cache: NEI (and other tooltip providers) call hasCosts/addTooltip
+  // from multiple worker threads in parallel. A plain mutable.Map is not safe
+  // for concurrent access, so use a TrieMap which supports concurrent
+  // reads/writes without a global lock.
+  private val cache = TrieMap.empty[ItemStackWrapper, Iterable[(ItemStack, Double)]]
 
   cache += new ItemStackWrapper(api.Items.get(Constants.ItemName.IronNugget).createItemStack(1)) -> Iterable((new ItemStack(Items.iron_ingot), 1.0 / 9.0))
 
@@ -72,8 +75,10 @@ object ItemCosts {
     }
   }
 
-  protected def computeIngredients(what: ItemStack): Iterable[(ItemStack, Double)] = cache.synchronized {
-    started = System.currentTimeMillis()
+  def computeIngredients(what: ItemStack): Iterable[(ItemStack, Double)] = {
+    // Per-call start time (previously a shared `var`, which raced between
+    // concurrent tooltip calls from NEI worker threads).
+    val started = System.currentTimeMillis()
     def deflate(list: Iterable[(ItemStack, Double)]): Iterable[(ItemStack, Double)] = {
       val counts = mutable.Map.empty[ItemStack, Double]
       for ((stack, count) <- list) {
@@ -100,16 +105,20 @@ object ItemCosts {
                 Iterable((stack, 1.0))
               }
               else {
-                val recipes = CraftingManager.getInstance.getRecipeList.map(_.asInstanceOf[IRecipe])
+                // Snapshot the live recipe list before iterating: it is a plain
+                // ArrayList that other threads (NEI, other mods, the game thread)
+                // may modify concurrently, which previously caused
+                // ConcurrentModificationException in tooltip computation.
+                val recipes = snapshotRecipes(CraftingManager.getInstance.getRecipeList)
                 if (recipes == null) Iterable((stack, 1.0))
                 else {
                   val recipe = recipes.filter(_ != null).find(recipe => recipe.getRecipeOutput != null && fuzzyEquals(stack, recipe.getRecipeOutput))
                   val (ingredients, output) = recipe match {
                     case Some(recipe: ShapedRecipes) => (recipe.recipeItems.flatMap(accumulate(_, path :+ stack)).toIterable, recipe.getRecipeOutput.stackSize)
-                    case Some(recipe: ShapelessRecipes) => (recipe.recipeItems.flatMap(accumulate(_, path :+ stack)).toIterable, recipe.getRecipeOutput.stackSize)
-                    case Some(recipe: ShapedOreRecipe) => (recipe.getInput.flatMap(accumulate(_, path :+ stack)).toIterable, recipe.getRecipeOutput.stackSize)
-                    case Some(recipe: ShapelessOreRecipe) => (recipe.getInput.flatMap(accumulate(_, path :+ stack)).toIterable, recipe.getRecipeOutput.stackSize)
-                    case _ => FurnaceRecipes.smelting.getSmeltingList.asInstanceOf[util.Map[ItemStack, ItemStack]].find {
+                    case Some(recipe: ShapelessRecipes) => (snapshot(recipe.recipeItems).flatMap(accumulate(_, path :+ stack)).toIterable, recipe.getRecipeOutput.stackSize)
+                    case Some(recipe: ShapedOreRecipe) => (snapshot(recipe.getInput).flatMap(accumulate(_, path :+ stack)).toIterable, recipe.getRecipeOutput.stackSize)
+                    case Some(recipe: ShapelessOreRecipe) => (snapshot(recipe.getInput).flatMap(accumulate(_, path :+ stack)).toIterable, recipe.getRecipeOutput.stackSize)
+                    case _ => snapshotSmelting(FurnaceRecipes.smelting.getSmeltingList.asInstanceOf[util.Map[ItemStack, ItemStack]]).find {
                       case (_, value) => fuzzyEquals(stack, value)
                     } match {
                       case Some((rein, raus)) => (accumulate(rein, path :+ stack), raus.stackSize)
@@ -125,8 +134,10 @@ object ItemCosts {
               }
           }
         case list: util.ArrayList[ItemStack]@unchecked if !list.isEmpty =>
+          // Snapshot ore-dictionary ingredient lists as well (live ArrayLists).
+          val snapshotList = snapshot(list)
           var result = Iterable.empty[(ItemStack, Double)]
-          for (stack <- list if result.isEmpty) {
+          for (stack <- snapshotList if result.isEmpty) {
             cache.find {
               case (key, value) => fuzzyEquals(key.inner, stack)
             } match {
@@ -135,13 +146,51 @@ object ItemCosts {
             }
           }
           if (result.isEmpty) {
-            result = accumulate(list.get(0), path)
+            // Snapshot may be empty if the list was modified concurrently.
+            snapshotList.headOption.foreach(first => result = accumulate(first, path))
           }
           result
         case _ => Iterable.empty
       }
     }
-    accumulate(what)
+    try {
+      accumulate(what)
+    } catch {
+      // Tooltip computation must never crash the caller (e.g. NEI). If a
+      // concurrent modification still slips through, degrade gracefully.
+      case _: java.util.ConcurrentModificationException => Iterable.empty
+    }
+  }
+
+  /**
+   * Copies a live Java list into an immutable Scala sequence. Returns an
+   * empty sequence if the list is modified concurrently while copying.
+   */
+  private def snapshot[T](list: util.List[T]): Seq[T] = {
+    if (list == null) Seq.empty
+    else try {
+      list.toList
+    } catch {
+      case _: java.util.ConcurrentModificationException => Seq.empty
+    }
+  }
+
+  private def snapshotRecipes(list: util.List[_]): Seq[IRecipe] = {
+    if (list == null) null
+    else try {
+      list.map(_.asInstanceOf[IRecipe]).toList
+    } catch {
+      case _: java.util.ConcurrentModificationException => Seq.empty
+    }
+  }
+
+  private def snapshotSmelting(map: util.Map[ItemStack, ItemStack]): Seq[(ItemStack, ItemStack)] = {
+    if (map == null) Seq.empty
+    else try {
+      map.toList
+    } catch {
+      case _: java.util.ConcurrentModificationException => Seq.empty
+    }
   }
 
   // In case you'd like to use this class for your items and your items use
