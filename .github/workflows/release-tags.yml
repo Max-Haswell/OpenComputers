@@ -6,6 +6,7 @@ on:
 
 permissions:
   contents: write
+  issues: write
 
 jobs:
   build:
@@ -43,18 +44,33 @@ jobs:
         run: ./gradlew --build-cache --stacktrace -PmavenPublishUrl='${{ env.MAVEN_PUBLISHING_URL }}' setupCIWorkspace
       - name: Build the mod
         shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set +e
           ./gradlew --build-cache --stacktrace -PmavenPublishUrl='${{ env.MAVEN_PUBLISHING_URL }}' assemble > "${RUNNER_TEMP}/build.log" 2>&1
           code=$?
           echo "gradle exit code: $code"
-          tail -5 "${RUNNER_TEMP}/build.log"
           if [ $code -ne 0 ]; then
-            grep -nE "error:|FAILED|Exception|Caused by|What went wrong|Execution failed" "${RUNNER_TEMP}/build.log" | head -60 > "${RUNNER_TEMP}/errors.txt" || true
-            while IFS= read -r line; do
-              msg=$(printf '%s' "$line" | sed 's/%/%25/g' | tr -d '\r')
-              echo "::error title=Assemble failure::$msg"
-            done < "${RUNNER_TEMP}/errors.txt"
+            {
+              echo "## Scala diagnostics"
+              grep -nE "\.scala:[0-9]+:" "${RUNNER_TEMP}/build.log" | head -40 || true
+              echo
+              echo "## Context around first diagnostic"
+              FIRST=$(grep -nE "\.scala:[0-9]+:" "${RUNNER_TEMP}/build.log" | head -1 | cut -d: -f1)
+              if [ -n "$FIRST" ]; then
+                START=$((FIRST-10)); [ $START -lt 1 ] && START=1
+                sed -n "${START},$((FIRST+25))p" "${RUNNER_TEMP}/build.log"
+              fi
+              echo
+              echo "## What went wrong section"
+              grep -n -A 15 "What went wrong" "${RUNNER_TEMP}/build.log" | head -40 || true
+              echo
+              echo "## Tail"
+              tail -40 "${RUNNER_TEMP}/build.log"
+            } > "${RUNNER_TEMP}/errors.txt"
+            cat "${RUNNER_TEMP}/errors.txt"
+            gh issue create --repo "${{ github.repository }}" --title "TEMP diagnostic: assemble failure (run ${{ github.run_id }})" --body-file "${RUNNER_TEMP}/errors.txt" || true
             exit $code
           fi
       - name: Upload build log
