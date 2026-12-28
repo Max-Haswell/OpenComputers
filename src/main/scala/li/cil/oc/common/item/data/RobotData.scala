@@ -16,9 +16,10 @@ import scala.io.Source
 
 object RobotData {
   val names = try {
-    Source.fromInputStream(getClass.getResourceAsStream(
-      "/assets/" + Settings.resourceDomain + "/robot.names"))(Charsets.UTF_8).
-      getLines().map(_.takeWhile(_ != '#').trim()).filter(_ != "").toArray
+    val source = Source.fromInputStream(getClass.getResourceAsStream(
+      "/assets/" + Settings.resourceDomain + "/robot.names"))(Charsets.UTF_8)
+    try source.getLines().map(_.takeWhile(_ != '#').trim()).filter(_ != "").toArray
+    finally source.close()
   }
   catch {
     case t: Throwable =>

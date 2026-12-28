@@ -88,6 +88,8 @@ class Proxy {
     
     api.Machine.LuaArchitecture =
       if (Settings.get.forceLuaJ) classOf[LuaJLuaArchitecture]
+      else if (api.Machine.architectures.isEmpty) throw new IllegalStateException(
+        "No Lua architecture available: both native Lua 5.2 and LuaJ are disabled in the configuration (include52/includeLuaJ).")
       else api.Machine.architectures.head
   }
 

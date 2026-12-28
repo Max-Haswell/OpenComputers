@@ -550,13 +550,16 @@ object Settings {
     // reportedly fixed the problem.
     val defaults = {
       val in = classOf[Settings].getResourceAsStream("/application.conf")
-      val config = Source.fromInputStream(in)(Codec.UTF8).getLines().mkString("", EOL, EOL)
-      in.close()
-      ConfigFactory.parseString(config)
+      try ConfigFactory.parseString(Source.fromInputStream(in)(Codec.UTF8).getLines().mkString("", EOL, EOL))
+      finally if (in != null) in.close()
     }
     val config =
       try {
-        val plain = Source.fromFile(file)(Codec.UTF8).getLines().mkString("", EOL, EOL)
+        val plain = {
+          val source = Source.fromFile(file)(Codec.UTF8)
+          try source.getLines().mkString("", EOL, EOL)
+          finally source.close()
+        }
         val config = patchConfig(ConfigFactory.parseString(plain), defaults).withFallback(defaults)
         settings = new Settings(config.getConfig("opencomputers"))
         config
@@ -744,13 +747,15 @@ object Settings {
           return
 
         val reader = new BufferedReader(new InputStreamReader(new FileInputStream(noncesFile), StandardCharsets.UTF_8))
-        Iterator.continually(reader.readLine())
-          .takeWhile(_ != null)
-          .map(_.split(" ", 2))
-          .flatMap {
-            case Array(p, n) => Seq(p -> n)
-            case _ => Nil
-          }.foreach(values += _)
+        try {
+          Iterator.continually(reader.readLine())
+            .takeWhile(_ != null)
+            .map(_.split(" ", 2))
+            .flatMap {
+              case Array(p, n) => Seq(p -> n)
+              case _ => Nil
+            }.foreach(values += _)
+        } finally reader.close()
       }
 
       private def generateNonce(): String = {

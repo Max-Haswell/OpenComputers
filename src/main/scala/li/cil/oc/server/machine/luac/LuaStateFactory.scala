@@ -251,9 +251,11 @@ abstract class LuaStateFactory {
       // not disable use of the natives.
       if (tmpLibFile.exists()) {
         var matching = true
+        var inCurrent: java.io.InputStream = null
+        var inExisting: java.io.InputStream = null
         try {
-          val inCurrent = new BufferedInputStream(libraryUrl.openStream())
-          val inExisting = new BufferedInputStream(new FileInputStream(tmpLibFile))
+          inCurrent = new BufferedInputStream(libraryUrl.openStream())
+          inExisting = new BufferedInputStream(new FileInputStream(tmpLibFile))
           var inCurrentByte = 0
           var inExistingByte = 0
           do {
@@ -266,12 +268,14 @@ abstract class LuaStateFactory {
             }
           }
           while (inCurrentByte != -1 && inExistingByte != -1)
-          inCurrent.close()
-          inExisting.close()
         }
         catch {
           case _: Throwable =>
             matching = false
+        }
+        finally {
+          try if (inCurrent != null) inCurrent.close() catch { case _: Throwable => () }
+          try if (inExisting != null) inExisting.close() catch { case _: Throwable => () }
         }
         if (!matching) {
           // Try to delete an old instance of the library, in case we have an update

@@ -699,7 +699,7 @@ object NetworkControl extends AETypes {
   }
 
   private def asCraft(stack: AEStack, tile: TileEntity with IGridProxyable): AEStack = {
-    val outputOpt = tile.getProxy.getCrafting.getCraftingFor(stack, null, 0, tile.getWorldObj).view.map(a => a.getAEOutputs.find(_.isSameType(stack)).get).headOption
+    val outputOpt = tile.getProxy.getCrafting.getCraftingFor(stack, null, 0, tile.getWorldObj).view.flatMap(a => a.getAEOutputs.find(_.isSameType(stack))).headOption
     outputOpt match {
       case Some(output) => output.asInstanceOf[AEStack]
       case None =>
